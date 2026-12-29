@@ -29,6 +29,8 @@ def run() -> None:
             host=settings.mcp_http_host,
             port=settings.mcp_http_port,
             path=f"/{settings.resolved_http_path}",
+            # Sem sessao no servidor: reiniciar ou atualizar nao derruba quem ja conectou.
+            stateless_http=True,
         )
     else:
         mcp.run(transport="stdio")

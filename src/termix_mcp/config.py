@@ -8,7 +8,7 @@ import logging
 import secrets
 from typing import Literal
 
-from pydantic import Field, PrivateAttr, field_validator, model_validator
+from pydantic import Field, PrivateAttr, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from termix_mcp.tools.toolsets import resolve_toolsets
@@ -21,7 +21,9 @@ def _split_csv(value: str) -> tuple[str, ...]:
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="", case_sensitive=True, extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="", case_sensitive=True, extra="ignore", hide_input_in_errors=True
+    )
 
     # Cliente Termix (AsyncTermixClient)
     termix_url: str = Field(alias="TERMIX_URL")
@@ -44,6 +46,7 @@ class Settings(BaseSettings):
     mcp_http_host: str = Field(default="127.0.0.1", alias="TERMIX_MCP_HTTP_HOST")
     mcp_http_port: int = Field(default=8765, alias="TERMIX_MCP_HTTP_PORT")
     mcp_http_path: str | None = Field(default=None, alias="TERMIX_MCP_HTTP_PATH")
+    mcp_auth_token: SecretStr | None = Field(default=None, alias="TERMIX_MCP_AUTH_TOKEN")
 
     mcp_log_level: str = Field(default="INFO", alias="TERMIX_MCP_LOG_LEVEL")
 
@@ -71,6 +74,14 @@ class Settings(BaseSettings):
             )
         return value
 
+    @field_validator("mcp_auth_token")
+    @classmethod
+    def _validate_auth_token(cls, value: SecretStr | None) -> SecretStr | None:
+        # Definido e curto (ou vazio) e erro de configuracao: nunca cai para "sem autenticacao".
+        if value is not None and len(value.get_secret_value()) < 32:
+            raise ValueError("TERMIX_MCP_AUTH_TOKEN precisa ter pelo menos 32 caracteres.")
+        return value
+
     @model_validator(mode="after")
     def _resolve_derived_fields(self) -> Settings:
         requested = set(_split_csv(self.mcp_toolsets_raw))
@@ -83,7 +94,9 @@ class Settings(BaseSettings):
         self._disabled_tools = frozenset(_split_csv(self.mcp_disabled_tools_raw))
 
         http_path = self.mcp_http_path
-        if self.mcp_transport == "http" and not http_path:
+        if self.mcp_transport == "http" and not http_path and self.mcp_auth_token:
+            http_path = "mcp"
+        elif self.mcp_transport == "http" and not http_path:
             http_path = secrets.token_urlsafe(24)
             logger.warning(
                 "TERMIX_MCP_HTTP_PATH nao definido; gerado aleatoriamente para esta "

@@ -76,3 +76,39 @@ def register_metrics_tools(mcp: FastMCP, client: AsyncTermixClient, settings: Se
         """Lista os alertas ativos no momento."""
         alerts = await client.alerts.list()
         return simplify_dict(alerts, max_items=settings.mcp_max_items)
+
+    @guarded(mcp, settings, toolset="metrics", read_only=True, idempotent=True)
+    async def termix_diagnose_disk_usage(
+        host_id: Annotated[str, Field(description="ID do host")],
+    ) -> dict[str, Any]:
+        """Diagnostico de espaco em disco de um host, em uma chamada: uso geral do disco,
+        quebra por ponto de montagem e arquivos de log conhecidos. Cada secao falha de
+        forma independente (`errors`), entao um endpoint indisponivel nao esconde os outros.
+        Para descer em diretorios use `termix_list_files` (toolset `files`) e, se houver
+        Docker, `termix_list_containers` (toolset `docker`)."""
+        report: dict[str, Any] = {}
+        errors: dict[str, str] = {}
+
+        try:
+            metrics = simplify_dict(await client.metrics.get_metrics(host_id))
+            report["disk"] = metrics.get("disk")
+        except Exception as exc:
+            errors["disk"] = type(exc).__name__
+
+        try:
+            breakdown = simplify_dict(await client.metrics.get_disk_breakdown(host_id))
+            report["mounts"] = breakdown.get("mounts", [])
+        except Exception as exc:
+            errors["mounts"] = type(exc).__name__
+
+        try:
+            logs = simplify_dict(
+                await client.metrics.list_log_files(host_id), max_items=settings.mcp_max_items
+            )
+            report["log_files"] = logs
+        except Exception as exc:
+            errors["log_files"] = type(exc).__name__
+
+        if errors:
+            report["errors"] = errors
+        return report

@@ -820,6 +820,31 @@
       "destructive_hint": false,
       "idempotent_hint": true,
       "open_world_hint": true,
+      "read_only_hint": true
+    },
+    "description": "Diagnostico de espaco em disco de um host, em uma chamada: uso geral do disco,\nquebra por ponto de montagem e arquivos de log conhecidos. Cada secao falha de\nforma independente (`errors`), entao um endpoint indisponivel nao esconde os outros.\nPara descer em diretorios use `termix_list_files` (toolset `files`) e, se houver\nDocker, `termix_list_containers` (toolset `docker`).",
+    "flags": [],
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "host_id": {
+          "description": "ID do host",
+          "type": "string"
+        }
+      },
+      "required": [
+        "host_id"
+      ],
+      "type": "object"
+    },
+    "name": "termix_diagnose_disk_usage",
+    "toolset": "metrics"
+  },
+  {
+    "annotations": {
+      "destructive_hint": false,
+      "idempotent_hint": true,
+      "open_world_hint": true,
       "read_only_hint": false
     },
     "description": "Desabilita autostart para uma configuracao SSH.",

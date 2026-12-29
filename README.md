@@ -84,6 +84,7 @@ Then follow your client's own "add from registry" flow, searching for `io.github
 | `TERMIX_MCP_REDACT_SECRETS` | `true` | Masks secrets in all outputs |
 | `TERMIX_MCP_MAX_ITEMS` | `50` | Default item limit for listings |
 | `TERMIX_MCP_TRANSPORT` | `stdio` | `stdio` or `http` |
+| `TERMIX_MCP_AUTH_TOKEN` | unset | HTTP transport: require `Authorization: Bearer <token>` (min. 32 chars); the path then defaults to `/mcp` |
 | `TERMIX_MCP_HTTP_HOST` / `_PORT` | `127.0.0.1` / `8765` | HTTP transport bind |
 | `TERMIX_MCP_HTTP_PATH` | generated and logged | Secret path of the HTTP endpoint |
 | `TERMIX_MCP_LOG_LEVEL` | `INFO` | Log level (stderr on stdio, stdout on http) |
@@ -158,6 +159,7 @@ Disabled and explicit (never included in `all`): `admin`, `dangerous`.
 | `termix_list_host_tags` | hosts | yes | no | - |
 | `termix_list_hosts` | hosts | yes | no | - |
 | `termix_update_host` | hosts | no | no | - |
+| `termix_diagnose_disk_usage` | metrics | yes | no | - |
 | `termix_get_host_metrics` | metrics | yes | no | - |
 | `termix_get_host_status` | metrics | yes | no | - |
 | `termix_get_metrics_history` | metrics | yes | no | - |
@@ -185,7 +187,7 @@ Disabled and explicit (never included in `all`): `admin`, `dangerous`.
 | `termix_list_roles` | users | yes | no | admin |
 | `termix_list_users` | users | yes | no | admin |
 
-Total: 78 tools.
+Total: 79 tools.
 <!-- TOOLS_TABLE_END -->
 
 </details>

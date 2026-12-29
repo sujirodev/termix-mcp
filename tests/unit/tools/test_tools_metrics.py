@@ -81,5 +81,31 @@ async def test_all_metrics_tools_are_read_only(build_mcp) -> None:
     from termix_mcp.tools.toolsets import TOOL_TABLE
 
     build_mcp(register_metrics_tools)
-    assert len(TOOL_TABLE) == 6
+    assert len(TOOL_TABLE) == 7
     assert all(meta.read_only for meta in TOOL_TABLE.values())
+
+
+async def test_diagnose_disk_usage_happy_path(build_mcp, mock_client) -> None:
+    mock_client.metrics.get_metrics = AsyncMock(return_value={"disk": {"percent": 91}})
+    mock_client.metrics.get_disk_breakdown = AsyncMock(
+        return_value={"mounts": [{"mount": "/", "usedPercent": 91}]}
+    )
+    mock_client.metrics.list_log_files = AsyncMock(return_value={"files": [{"path": "/var/log/a"}]})
+    mcp, _ = build_mcp(register_metrics_tools)
+
+    result = await mcp.call_tool("termix_diagnose_disk_usage", {"host_id": "1"})
+    content = result.structured_content
+    assert content["disk"]["percent"] == 91
+    assert content["mounts"][0]["mount"] == "/"
+    assert "errors" not in content
+
+
+async def test_diagnose_disk_usage_partial_failure(build_mcp, mock_client) -> None:
+    mock_client.metrics.get_metrics = AsyncMock(return_value={"disk": {"percent": 91}})
+    mock_client.metrics.get_disk_breakdown = AsyncMock(side_effect=NotFoundError("x"))
+    mock_client.metrics.list_log_files = AsyncMock(return_value={"files": []})
+    mcp, _ = build_mcp(register_metrics_tools)
+
+    result = await mcp.call_tool("termix_diagnose_disk_usage", {"host_id": "1"})
+    assert result.structured_content["errors"] == {"mounts": "NotFoundError"}
+    assert result.structured_content["disk"]["percent"] == 91
