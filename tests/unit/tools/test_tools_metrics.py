@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -109,3 +110,60 @@ async def test_diagnose_disk_usage_partial_failure(build_mcp, mock_client) -> No
     result = await mcp.call_tool("termix_diagnose_disk_usage", {"host_id": "1"})
     assert result.structured_content["errors"] == {"mounts": "NotFoundError"}
     assert result.structured_content["disk"]["percent"] == 91
+
+
+def _response(data: object) -> SimpleNamespace:
+    return SimpleNamespace(data=data)
+
+
+async def test_get_host_status_falls_back_to_host_route(build_mcp, mock_client) -> None:
+    mock_client.metrics.get_status = AsyncMock(return_value=None)
+    mock_client.hosts._request = AsyncMock(
+        return_value=_response({"status": "online", "lastChecked": "x"})
+    )
+    mcp, _ = build_mcp(register_metrics_tools)
+
+    result = await mcp.call_tool("termix_get_host_status", {"host_id": "1"})
+    assert result.structured_content["status"] == "online"
+    mock_client.hosts._request.assert_awaited_once_with("GET", "/host/status/1")
+
+
+async def test_list_host_statuses_falls_back_with_filter(build_mcp, mock_client) -> None:
+    mock_client.metrics.list_statuses = AsyncMock(return_value=None)
+    mock_client.hosts._request = AsyncMock(return_value=_response({"1": {"status": "online"}}))
+    mcp, _ = build_mcp(register_metrics_tools)
+
+    result = await mcp.call_tool("termix_list_host_statuses", {"host_ids": ["1", "2"]})
+    assert result.structured_content["1"]["status"] == "online"
+    mock_client.hosts._request.assert_awaited_once_with(
+        "GET", "/host/status", query={"hostIds": "1,2"}
+    )
+
+
+async def test_list_host_statuses_falls_back_without_filter(build_mcp, mock_client) -> None:
+    mock_client.metrics.list_statuses = AsyncMock(return_value=None)
+    mock_client.hosts._request = AsyncMock(return_value=_response({"1": {"status": "online"}}))
+    mcp, _ = build_mcp(register_metrics_tools)
+
+    await mcp.call_tool("termix_list_host_statuses", {})
+    mock_client.hosts._request.assert_awaited_once_with("GET", "/host/status", query=None)
+
+
+async def test_status_fallback_not_used_when_sdk_returns_data(build_mcp, mock_client) -> None:
+    mock_client.metrics.get_status = AsyncMock(return_value={"status": "online"})
+    mock_client.metrics.list_statuses = AsyncMock(return_value={"1": {"status": "online"}})
+    mock_client.hosts._request = AsyncMock()
+    mcp, _ = build_mcp(register_metrics_tools)
+
+    await mcp.call_tool("termix_get_host_status", {"host_id": "1"})
+    await mcp.call_tool("termix_list_host_statuses", {})
+    mock_client.hosts._request.assert_not_awaited()
+
+
+async def test_status_fallback_empty_response_returns_none(build_mcp, mock_client) -> None:
+    mock_client.metrics.get_status = AsyncMock(return_value=None)
+    mock_client.hosts._request = AsyncMock(return_value=None)
+    mcp, _ = build_mcp(register_metrics_tools)
+
+    result = await mcp.call_tool("termix_get_host_status", {"host_id": "1"})
+    assert not result.structured_content

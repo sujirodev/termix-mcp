@@ -22,6 +22,27 @@ from termix_mcp.policy import guarded
 from termix_mcp.shaping import simplify_dict
 
 
+async def _with_host_status_fallback(
+    client: AsyncTermixClient,
+    sdk_result: Any,
+    path: str,
+    **request_kwargs: Any,
+) -> Any:
+    """Termix 2.9 moved `/status[/{id}]` to `/host/status[/{id}]`. termix-sdk 0.2 (generated
+    from the 2.8 spec) still calls the old routes, which the 2.9 server answers with the SPA
+    HTML, so the SDK returns None. When that happens, retry on the 2.9 route.
+
+    Uses the SDK's private `_request` (auth, retries, TLS) because 0.2 has no method for the
+    new routes; the pin is `<0.3`. Remove once an SDK generated from the 2.9 spec is adopted.
+    `client.hosts` (database service) is used on purpose: `client.metrics` could be routed to
+    a different `service_urls["metrics"]`.
+    """
+    if sdk_result is not None:
+        return sdk_result
+    response = await client.hosts._request("GET", path, **request_kwargs)
+    return None if response is None else response.data
+
+
 def register_metrics_tools(mcp: FastMCP, client: AsyncTermixClient, settings: Settings) -> None:
     @guarded(mcp, settings, toolset="metrics", read_only=True, idempotent=True)
     async def termix_get_host_metrics(
@@ -47,6 +68,7 @@ def register_metrics_tools(mcp: FastMCP, client: AsyncTermixClient, settings: Se
     ) -> dict[str, Any]:
         """Status de conectividade (online/offline/reachable) de um host especifico."""
         status = await client.metrics.get_status(host_id)
+        status = await _with_host_status_fallback(client, status, f"/host/status/{host_id}")
         return simplify_dict(status)
 
     @guarded(mcp, settings, toolset="metrics", read_only=True, idempotent=True)
@@ -57,10 +79,12 @@ def register_metrics_tools(mcp: FastMCP, client: AsyncTermixClient, settings: Se
         ] = None,
     ) -> dict[str, Any]:
         """Status de conectividade de varios hosts de uma vez."""
-        if host_ids:
-            statuses = await client.metrics.list_statuses(hostIds=",".join(host_ids))
+        query = {"hostIds": ",".join(host_ids)} if host_ids else None
+        if query:
+            statuses = await client.metrics.list_statuses(hostIds=query["hostIds"])
         else:
             statuses = await client.metrics.list_statuses()
+        statuses = await _with_host_status_fallback(client, statuses, "/host/status", query=query)
         return simplify_dict(statuses)
 
     @guarded(mcp, settings, toolset="metrics", read_only=True, idempotent=True)
