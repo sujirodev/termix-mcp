@@ -107,3 +107,16 @@ release). Versao vem da tag via `uv-dynamic-versioning`; nao ha `__version__` ha
 - **Servico interno:** push na `main` roda `.forgejo/workflows/deploy.yml` (imagem do `Dockerfile.fabrica`, stack
   `infra-termix-mcp`, rede `fab-mcps`). Voltar versao: workflow `App Rollback`.
 - **Release publica** (PyPI, ghcr.io): segue nos workflows de `.github/`, por tag no GitHub.
+
+## Build e testes para agentes (verificado em 2026-12-31)
+
+Rodar pelo `fab-exec` (o `uv run` ja o aciona). Tempos medidos:
+
+- `uv run pytest -q tests/unit tests/contract`: ~17 s, 197 testes. E o comando para validar uma mudanca.
+- Filtrado: `uv run pytest -q tests/unit/tools/test_tools_metrics.py` (arquivo) ou `-k <nome>`.
+- `tests/e2e/` exige Termix real em Docker (`TERMIX_E2E=1`) e `files`/`docker` exigem SSH: nao rodam no ambiente dos agentes; quem valida e o CI.
+- `docs/` e ignorado pelo git (estudo local do dono), exceto `docs/constituicao.md`; o `docs/plano-implementacao.md` citado acima pode nao existir no checkout.
+
+## Secrets
+
+So nomes, configurados no ambiente, nunca em arquivo (`.env.example` lista os nomes): `TERMIX_URL`, `TERMIX_API_KEY`, `TERMIX_MCP_AUTH_TOKEN` (no deploy, o secret `fab_mcp_termix_token`).

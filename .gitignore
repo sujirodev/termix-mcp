@@ -1,5 +1,9 @@
-# Documentação de estudo local (nunca versionar)
-docs/
+# Documentação de estudo local (nunca versionar); só a constituição é versionada
+docs/*
+!docs/constituicao.md
+
+# Graphify (reconstruído a cada execução)
+graphify-out/
 
 # Python
 __pycache__/
