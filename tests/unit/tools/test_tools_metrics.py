@@ -160,10 +160,71 @@ async def test_status_fallback_not_used_when_sdk_returns_data(build_mcp, mock_cl
     mock_client.hosts._request.assert_not_awaited()
 
 
-async def test_status_fallback_empty_response_returns_none(build_mcp, mock_client) -> None:
+@pytest.mark.parametrize("response", [None, _response(None)])
+async def test_no_route_left_raises_instead_of_returning_empty(
+    build_mcp, mock_client, response
+) -> None:
     mock_client.metrics.get_status = AsyncMock(return_value=None)
-    mock_client.hosts._request = AsyncMock(return_value=None)
+    mock_client.hosts._request = AsyncMock(return_value=response)
     mcp, _ = build_mcp(register_metrics_tools)
 
-    result = await mcp.call_tool("termix_get_host_status", {"host_id": "1"})
-    assert not result.structured_content
+    with pytest.raises(ToolError, match="versao do Termix"):
+        await mcp.call_tool("termix_get_host_status", {"host_id": "1"})
+
+
+@pytest.mark.parametrize(
+    ("tool", "service", "method", "path"),
+    [
+        (
+            "termix_get_host_metrics",
+            "metrics",
+            "get_metrics",
+            "/plugin-api/host-metrics/metrics/1",
+        ),
+        (
+            "termix_get_metrics_history",
+            "metrics",
+            "get_metrics_history",
+            "/plugin-api/host-metrics/metrics/history/1",
+        ),
+        ("termix_get_proxmox_stats", "proxmox_stats", "retrieve", "/plugin-api/proxmox/stats/1"),
+    ],
+)
+async def test_falls_back_to_plugin_route(
+    build_mcp, mock_client, tool, service, method, path
+) -> None:
+    setattr(getattr(mock_client, service), method, AsyncMock(return_value=None))
+    mock_client.hosts._request = AsyncMock(return_value=_response({"ok": 1}))
+    mcp, _ = build_mcp(register_metrics_tools)
+
+    result = await mcp.call_tool(tool, {"host_id": "1"})
+    assert result.structured_content == {"ok": 1}
+    mock_client.hosts._request.assert_awaited_once_with("GET", path)
+
+
+async def test_active_alerts_without_route_raises(build_mcp, mock_client) -> None:
+    mock_client.alerts.list = AsyncMock(return_value=None)
+    mcp, _ = build_mcp(register_metrics_tools)
+
+    with pytest.raises(ToolError, match="versao do Termix"):
+        await mcp.call_tool("termix_list_active_alerts", {})
+
+
+async def test_diagnose_disk_usage_falls_back_to_plugin_routes(build_mcp, mock_client) -> None:
+    for method in ("get_metrics", "get_disk_breakdown", "list_log_files"):
+        setattr(mock_client.metrics, method, AsyncMock(return_value=None))
+    base = "/plugin-api/host-metrics"
+    data = {
+        f"{base}/metrics/1": {"disk": {"percent": 91}},
+        f"{base}/host-metrics/managers/disk-breakdown/1": {"mounts": [{"mount": "/"}]},
+        f"{base}/host-metrics/managers/logs/1/files": {"files": ["/var/log/a"]},
+    }
+    mock_client.hosts._request = AsyncMock(side_effect=lambda _, path: _response(data[path]))
+    mcp, _ = build_mcp(register_metrics_tools)
+
+    result = await mcp.call_tool("termix_diagnose_disk_usage", {"host_id": "1"})
+    assert result.structured_content == {
+        "disk": {"percent": 91},
+        "mounts": [{"mount": "/"}],
+        "log_files": {"files": ["/var/log/a"]},
+    }
